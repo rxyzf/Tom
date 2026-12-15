@@ -29,6 +29,7 @@ class MainActivity : Activity() {
 
     private lateinit var ipInput: EditText
     private lateinit var unitInput: EditText
+    private lateinit var portInput: EditText
     private lateinit var statusText: TextView
     private lateinit var connectButton: Button
     private lateinit var readButton: Button
@@ -65,15 +66,13 @@ class MainActivity : Activity() {
             marginEnd = dp(8)
         }
         row.addView(unitInput)
-        val fixedInfo = TextView(this).apply {
-            text = "TCP Port\\n502"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(35, 55, 75))
-            setBackgroundColor(Color.WHITE)
-            setPadding(dp(16), 0, dp(16), 0)
+        portInput = edit("TCP Port", "502").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            layoutParams = LinearLayout.LayoutParams(dp(110), dp(52)).apply {
+                bottomMargin = dp(8)
+            }
         }
-        row.addView(fixedInfo, LinearLayout.LayoutParams(dp(110), dp(52)))
+        row.addView(portInput)
         page.addView(row)
 
         statusText = label("Disconnected", 14f, Color.RED, true).also {
@@ -145,24 +144,25 @@ class MainActivity : Activity() {
     private fun connect() {
         val host = ipInput.text.toString().trim()
         val unit = unitInput.text.toString().toIntOrNull()
-        if (host.isBlank() || unit == null || unit !in 0..255) {
-            setStatus("Please enter a valid IP and Slave ID (0–255)", false)
+        val port = portInput.text.toString().toIntOrNull()
+        if (host.isBlank() || unit == null || unit !in 0..255 || port == null || port !in 1..65535) {
+            setStatus("Enter a valid IP, Slave ID (0–255), and Port (1–65535)", false)
             return
         }
         connectButton.isEnabled = false
-        setStatus("Connecting to $host:502 ...", false)
+        setStatus("Connecting to $host:$port ...", false)
         executor.execute {
             try {
                 closeSocket()
                 val s = Socket()
                 s.tcpNoDelay = true
                 s.soTimeout = 2500
-                s.connect(InetSocketAddress(host, 502), 3000)
+                s.connect(InetSocketAddress(host, port), 3000)
                 socket = s
                 input = BufferedInputStream(s.getInputStream())
                 output = BufferedOutputStream(s.getOutputStream())
                 mainHandler.post {
-                    updateConnectionUi(true, "Connected · $host:502")
+                    updateConnectionUi(true, "Connected · $host:$port")
                     appendLog("TCP connection established")
                 }
                 val initialRegs = readRegisters(unit)
