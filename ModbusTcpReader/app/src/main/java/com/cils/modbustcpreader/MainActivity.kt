@@ -342,7 +342,7 @@ class MainActivity : Activity() {
         hint = hintText
         setText(value)
         textSize = 16f
-        singleLine = true
+        isSingleLine = true
         inputType = android.text.InputType.TYPE_CLASS_TEXT
         setPadding(dp(12), 0, dp(12), 0)
         setBackgroundColor(Color.WHITE)
