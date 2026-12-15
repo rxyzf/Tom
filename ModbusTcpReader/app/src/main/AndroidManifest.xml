@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="Modbus TCP Reader"
+        android:label="CiLS Reader"
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"
