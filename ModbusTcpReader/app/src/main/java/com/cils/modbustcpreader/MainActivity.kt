@@ -5,8 +5,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Color
-import android.view.Gravity
-import android.view.View
 import android.widget.*
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -22,25 +20,27 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val txCounter = AtomicInteger(1)
 
-    private var socket: Socket? = null
-    private var input: BufferedInputStream? = null
-    private var output: BufferedOutputStream? = null
     private var pollingTask: ScheduledFuture<*>? = null
+    private var isReading = false
+    private var lastRawValues: IntArray? = null
+    private var zeroOffsets: IntArray? = null
 
     private lateinit var ipInput: EditText
     private lateinit var unitInput: EditText
     private lateinit var portInput: EditText
+    private lateinit var intervalInput: EditText
     private lateinit var statusText: TextView
-    private lateinit var connectButton: Button
     private lateinit var readButton: Button
+    private lateinit var zeroButton: Button
     private lateinit var autoCheck: CheckBox
     private lateinit var valueViews: List<TextView>
+    private lateinit var zeroInfoText: TextView
     private lateinit var rawText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        updateConnectionUi(false, "Disconnected")
+        setStatus("Ready · Each read opens and closes its own TCP connection", true)
     }
 
     private fun buildUi() {
@@ -59,31 +59,35 @@ class MainActivity : Activity() {
         })
 
         page.addView(sectionTitle("Connection"))
-        ipInput = edit("Device IP Address", "192.168.1.100").also { page.addView(it) }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        unitInput = edit("Slave ID", "1")
-        unitInput.layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-            marginEnd = dp(8)
-        }
-        row.addView(unitInput)
-        portInput = edit("TCP Port", "502").apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            layoutParams = LinearLayout.LayoutParams(dp(110), dp(52)).apply {
-                bottomMargin = dp(8)
-            }
-        }
-        row.addView(portInput)
-        page.addView(row)
+        ipInput = edit("Device IP Address", "192.168.1.100", android.text.InputType.TYPE_CLASS_TEXT)
+        page.addView(ipInput)
 
-        statusText = label("Disconnected", 14f, Color.RED, true).also {
+        val connectionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        unitInput = edit("Slave ID", "1", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) }
+        }
+        portInput = edit("TCP Port", "502", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+        }
+        connectionRow.addView(unitInput)
+        connectionRow.addView(portInput)
+        page.addView(connectionRow)
+
+        val intervalRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        intervalInput = edit("Polling interval (seconds)", "5", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+        }
+        intervalRow.addView(intervalInput)
+        intervalRow.addView(label("Min. 5 sec", 13f, Color.DKGRAY, false).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(12), 0, dp(8), 0)
+        })
+        page.addView(intervalRow)
+
+        statusText = label("Ready", 14f, Color.rgb(20, 135, 80), true).also {
             it.setPadding(0, dp(14), 0, dp(10))
             page.addView(it)
         }
-        connectButton = Button(this).apply {
-            text = "CONNECT"
-            setOnClickListener { if (socket?.isConnected == true && socket?.isClosed == false) disconnect() else connect() }
-        }
-        page.addView(connectButton, matchWrap())
 
         page.addView(sectionTitle("Register Monitor"))
         val values = mutableListOf<TextView>()
@@ -94,19 +98,10 @@ class MainActivity : Activity() {
                 setBackgroundColor(Color.WHITE)
                 elevation = dp(1).toFloat()
             }
-            val heading = TextView(this).apply {
-                text = "REGISTER ADDRESS $address"
-                textSize = 12f
-                setTextColor(Color.GRAY)
-            }
-            val value = TextView(this).apply {
-                text = "—"
-                textSize = 30f
-                setTextColor(Color.rgb(20, 105, 75))
+            card.addView(label("REGISTER ADDRESS $address", 12f, Color.GRAY, true))
+            val value = label("—", 30f, Color.rgb(20, 105, 75), true).apply {
                 setPadding(0, dp(4), 0, 0)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
             }
-            card.addView(heading)
             card.addView(value)
             val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             page.addView(card, lp)
@@ -114,25 +109,40 @@ class MainActivity : Activity() {
         }
         valueViews = values
 
+        zeroInfoText = label("Zero offset: not set", 12f, Color.DKGRAY, false).also {
+            it.setPadding(0, dp(2), 0, dp(8))
+            page.addView(it)
+        }
+
+        val buttonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         readButton = Button(this).apply {
             text = "READ NOW"
-            isEnabled = false
             setOnClickListener { readOnce() }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) }
         }
-        page.addView(readButton, matchWrap())
+        zeroButton = Button(this).apply {
+            text = "ZERO"
+            isEnabled = false
+            setOnClickListener { setZero() }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        buttonRow.addView(readButton)
+        buttonRow.addView(zeroButton)
+        page.addView(buttonRow)
 
         autoCheck = CheckBox(this).apply {
-            text = "Auto polling (1 second)"
+            text = "Auto polling"
             textSize = 15f
             setTextColor(Color.rgb(35, 55, 75))
-            isEnabled = false
-            setOnCheckedChangeListener { _, checked -> if (checked) startPolling() else stopPolling() }
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) startPolling() else stopPolling()
+            }
         }
         page.addView(autoCheck)
 
         page.addView(sectionTitle("Communication Log"))
         rawText = TextView(this).apply {
-            text = "Waiting for connection..."
+            text = "No communication yet."
             textSize = 12f
             setTextColor(Color.DKGRAY)
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -141,118 +151,115 @@ class MainActivity : Activity() {
         page.addView(rawText, matchWrap())
     }
 
-    private fun connect() {
-        val host = ipInput.text.toString().trim()
-        val unit = unitInput.text.toString().toIntOrNull()
-        val port = portInput.text.toString().toIntOrNull()
-        if (host.isBlank() || unit == null || unit !in 0..255 || port == null || port !in 1..65535) {
-            setStatus("Enter a valid IP, Slave ID (0–255), and Port (1–65535)", false)
-            return
-        }
-        connectButton.isEnabled = false
-        setStatus("Connecting to $host:$port ...", false)
+    private fun readOnce() {
+        if (isReading) return
+        val settings = readSettings() ?: return
+        isReading = true
+        readButton.isEnabled = false
+        statusText.text = "Connecting to ${settings.host}:${settings.port} ..."
+        statusText.setTextColor(Color.rgb(35, 90, 160))
+
         executor.execute {
+            var s: Socket? = null
             try {
-                closeSocket()
-                val s = Socket()
+                s = Socket()
                 s.tcpNoDelay = true
                 s.soTimeout = 2500
-                s.connect(InetSocketAddress(host, port), 3000)
-                socket = s
-                input = BufferedInputStream(s.getInputStream())
-                output = BufferedOutputStream(s.getOutputStream())
+                s.connect(InetSocketAddress(settings.host, settings.port), 3000)
+                val regs = readRegisters(s, settings.unitId)
+                try { s.close() } catch (_: Exception) {}
+                s = null
+
                 mainHandler.post {
-                    updateConnectionUi(true, "Connected · $host:$port")
-                    appendLog("TCP connection established")
-                }
-                val initialRegs = readRegisters(unit)
-                mainHandler.post {
-                    initialRegs.forEachIndexed { index, value -> valueViews[index].text = value.toString() }
-                    appendLog("Initial FC03 read · ${initialRegs.joinToString(", ")}")
+                    lastRawValues = regs
+                    renderValues(regs)
+                    setStatus("Read OK · TCP connection closed", true)
+                    appendLog("FC03 OK · raw: ${regs.joinToString(", ")} · TCP closed")
+                    isReading = false
+                    readButton.isEnabled = true
+                    zeroButton.isEnabled = true
                 }
             } catch (e: Exception) {
-                closeSocket()
+                try { s?.close() } catch (_: Exception) {}
                 mainHandler.post {
-                    updateConnectionUi(false, "Connection failed: ${e.message ?: "Unknown error"}")
-                    appendLog("ERROR: ${e.message}")
+                    setStatus("Read failed: ${e.message ?: "Unknown error"}", false)
+                    appendLog("READ ERROR · ${e.message} · TCP closed")
+                    isReading = false
+                    readButton.isEnabled = true
                 }
             }
         }
     }
 
-    private fun disconnect() {
-        stopPolling()
-        executor.execute {
-            closeSocket()
-            mainHandler.post {
-                updateConnectionUi(false, "Disconnected")
-                appendLog("Connection closed")
-            }
-        }
-    }
+    private data class ConnectionSettings(val host: String, val port: Int, val unitId: Int, val intervalSeconds: Int)
 
-    private fun readOnce() {
-        val unit = unitInput.text.toString().toIntOrNull() ?: 1
-        readButton.isEnabled = false
-        executor.execute {
-            try {
-                val regs = readRegisters(unit)
-                mainHandler.post {
-                    regs.forEachIndexed { index, value -> valueViews[index].text = value.toString() }
-                    appendLog("FC03 OK · Address 0–2 · ${regs.joinToString(", ")}")
-                    readButton.isEnabled = socket?.isConnected == true
-                }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    appendLog("READ ERROR: ${e.message}")
-                    setStatus("Read error: ${e.message}", false)
-                    readButton.isEnabled = socket?.isConnected == true
-                }
-            }
+    private fun readSettings(): ConnectionSettings? {
+        val host = ipInput.text.toString().trim()
+        val port = portInput.text.toString().toIntOrNull()
+        val unit = unitInput.text.toString().toIntOrNull()
+        val interval = intervalInput.text.toString().toIntOrNull()
+        if (host.isBlank() || port == null || port !in 1..65535 ||
+            unit == null || unit !in 0..255 || interval == null || interval < 5) {
+            setStatus("Check IP, Port (1–65535), Slave ID (0–255), and interval (minimum 5 sec)", false)
+            return null
         }
+        return ConnectionSettings(host, port, unit, interval)
     }
 
     private fun startPolling() {
+        val settings = readSettings()
+        if (settings == null) {
+            autoCheck.isChecked = false
+            return
+        }
         stopPolling()
-        val unit = unitInput.text.toString().toIntOrNull() ?: 1
+        appendLog("Auto polling started · every ${settings.intervalSeconds} sec")
+        readOnce()
         pollingTask = executor.scheduleWithFixedDelay({
-            try {
-                val regs = readRegisters(unit)
-                mainHandler.post {
-                    regs.forEachIndexed { index, value -> valueViews[index].text = value.toString() }
-                    appendLog("Auto read · ${regs.joinToString(", ")}")
-                }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    appendLog("POLL ERROR: ${e.message}")
-                    setStatus("Polling error: ${e.message}", false)
-                    autoCheck.isChecked = false
-                }
-                stopPolling()
+            mainHandler.post {
+                if (autoCheck.isChecked) readOnce()
             }
-        }, 0, 1, TimeUnit.SECONDS)
+        }, settings.intervalSeconds.toLong(), settings.intervalSeconds.toLong(), TimeUnit.SECONDS)
     }
 
     private fun stopPolling() {
-        pollingTask?.cancel(true)
+        pollingTask?.cancel(false)
         pollingTask = null
+        appendLog("Auto polling stopped")
     }
 
-    // Modbus TCP: FC03, start address 0, quantity 3.
-    private fun readRegisters(unitId: Int): IntArray {
-        val ins = input ?: throw IllegalStateException("Not connected")
-        val outs = output ?: throw IllegalStateException("Not connected")
-        val s = socket ?: throw IllegalStateException("Not connected")
-        if (s.isClosed || !s.isConnected) throw IllegalStateException("Socket disconnected")
+    private fun setZero() {
+        val current = lastRawValues ?: run {
+            setStatus("Read data first, then press ZERO", false)
+            return
+        }
+        zeroOffsets = current.copyOf()
+        renderValues(current)
+        zeroInfoText.text = "Zero offset: ${zeroOffsets!!.joinToString(" / ")}"
+        appendLog("ZERO set · offset: ${zeroOffsets!!.joinToString(", ")}")
+        setStatus("Zero reference captured", true)
+    }
 
+    private fun renderValues(raw: IntArray) {
+        val offsets = zeroOffsets
+        raw.forEachIndexed { index, value ->
+            val displayed = if (offsets != null) value - offsets[index] else value
+            valueViews[index].text = displayed.toString()
+        }
+    }
+
+    // Each request creates a new TCP socket, reads FC03 address 0 quantity 3, then caller closes it.
+    private fun readRegisters(s: Socket, unitId: Int): IntArray {
+        val ins = BufferedInputStream(s.getInputStream())
+        val outs = BufferedOutputStream(s.getOutputStream())
         val tx = txCounter.getAndIncrement() and 0xFFFF
         val request = byteArrayOf(
             (tx shr 8).toByte(), tx.toByte(),
             0, 0, 0, 6,
             unitId.toByte(),
             3,
-            0, 0,       // Start address = 0
-            0, 3        // Quantity = 3
+            0, 0,
+            0, 3
         )
         outs.write(request)
         outs.flush()
@@ -276,7 +283,7 @@ class MainActivity : Activity() {
             throw IllegalStateException("Modbus exception code: $exceptionCode")
         }
         if (function != 3) throw IllegalStateException("Unexpected function code: $function")
-        if (pdu.size < 2 || (pdu[1].toInt() and 0xFF) != 6 || pdu.size != 8) {
+        if (pdu.size != 8 || (pdu[1].toInt() and 0xFF) != 6) {
             throw IllegalStateException("Expected 3 registers (6 data bytes)")
         }
         return intArrayOf(u16(pdu, 2), u16(pdu, 4), u16(pdu, 6))
@@ -294,33 +301,9 @@ class MainActivity : Activity() {
     private fun u16(data: ByteArray, offset: Int): Int =
         ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
 
-    private fun closeSocket() {
-        try { input?.close() } catch (_: Exception) {}
-        try { output?.close() } catch (_: Exception) {}
-        try { socket?.close() } catch (_: Exception) {}
-        input = null
-        output = null
-        socket = null
-    }
-
-    private fun updateConnectionUi(connected: Boolean, message: String) {
+    private fun setStatus(message: String, success: Boolean) {
         statusText.text = message
-        statusText.setTextColor(if (connected) Color.rgb(20, 135, 80) else Color.RED)
-        connectButton.text = if (connected) "DISCONNECT" else "CONNECT"
-        connectButton.isEnabled = true
-        readButton.isEnabled = connected
-        autoCheck.isEnabled = connected
-        if (!connected) {
-            autoCheck.isChecked = false
-            valueViews.forEach { it.text = "—" }
-        }
-    }
-
-    private fun setStatus(message: String, connected: Boolean) {
-        mainHandler.post {
-            statusText.text = message
-            statusText.setTextColor(if (connected) Color.rgb(20, 135, 80) else Color.RED)
-        }
+        statusText.setTextColor(if (success) Color.rgb(20, 135, 80) else Color.RED)
     }
 
     private fun appendLog(message: String) {
@@ -338,12 +321,12 @@ class MainActivity : Activity() {
         if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
 
-    private fun edit(hintText: String, value: String) = EditText(this).apply {
+    private fun edit(hintText: String, value: String, inputTypeValue: Int) = EditText(this).apply {
         hint = hintText
         setText(value)
         textSize = 16f
         isSingleLine = true
-        inputType = android.text.InputType.TYPE_CLASS_TEXT
+        inputType = inputTypeValue
         setPadding(dp(12), 0, dp(12), 0)
         setBackgroundColor(Color.WHITE)
         layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) }
@@ -358,7 +341,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         stopPolling()
         executor.shutdownNow()
-        closeSocket()
         super.onDestroy()
     }
 }
