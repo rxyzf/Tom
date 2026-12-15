@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var zeroButton: Button
     private lateinit var autoCheck: CheckBox
     private lateinit var valueViews: List<TextView>
+    private lateinit var statusViews: List<TextView>
     private lateinit var zeroInfoText: TextView
     private lateinit var rawText: TextView
 
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
 
         page.addView(sectionTitle("Register Monitor"))
         val values = mutableListOf<TextView>()
+        val states = mutableListOf<TextView>()
         for (address in 0..2) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -98,16 +100,28 @@ class MainActivity : Activity() {
                 setBackgroundColor(Color.WHITE)
                 elevation = dp(1).toFloat()
             }
-            card.addView(label("REGISTER ADDRESS $address", 12f, Color.GRAY, true))
-            val value = label("—", 30f, Color.rgb(20, 105, 75), true).apply {
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            header.addView(label("REGISTER ADDRESS $address", 12f, Color.GRAY, true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            val state = label("WAIT", 12f, Color.GRAY, true).apply {
+                gravity = android.view.Gravity.END
+            }
+            header.addView(state)
+            card.addView(header)
+            val value = label("—", 30f, Color.GRAY, true).apply {
                 setPadding(0, dp(4), 0, 0)
             }
             card.addView(value)
             val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             page.addView(card, lp)
             values.add(value)
+            states.add(state)
         }
         valueViews = values
+        statusViews = states
 
         zeroInfoText = label("Zero offset: not set", 12f, Color.DKGRAY, false).also {
             it.setPadding(0, dp(2), 0, dp(8))
@@ -233,7 +247,7 @@ class MainActivity : Activity() {
             setStatus("Read data first, then press ZERO", false)
             return
         }
-        zeroOffsets = current.copyOf()
+        zeroOffsets = current.copyOfRange(0, 3)
         renderValues(current)
         zeroInfoText.text = "Zero offset: ${zeroOffsets!!.joinToString(" / ")}"
         appendLog("ZERO set · offset: ${zeroOffsets!!.joinToString(", ")}")
@@ -241,14 +255,21 @@ class MainActivity : Activity() {
     }
 
     private fun renderValues(raw: IntArray) {
+        if (raw.size < 6) return
         val offsets = zeroOffsets
-        raw.forEachIndexed { index, value ->
-            val displayed = if (offsets != null) value - offsets[index] else value
+        for (index in 0..2) {
+            val displayed = if (offsets != null) raw[index] - offsets[index] else raw[index]
+            val isOk = raw[index + 3] == 1
+            val stateColor = if (isOk) Color.rgb(20, 150, 80) else Color.RED
+
             valueViews[index].text = displayed.toString()
+            valueViews[index].setTextColor(stateColor)
+            statusViews[index].text = if (isOk) "OK" else "NG"
+            statusViews[index].setTextColor(stateColor)
         }
     }
 
-    // Each request creates a new TCP socket, reads FC03 address 0 quantity 3, then caller closes it.
+    // Each request creates a new TCP socket, reads FC03 address 0 quantity 6, then caller closes it.
     private fun readRegisters(s: Socket, unitId: Int): IntArray {
         val ins = BufferedInputStream(s.getInputStream())
         val outs = BufferedOutputStream(s.getOutputStream())
@@ -259,7 +280,7 @@ class MainActivity : Activity() {
             unitId.toByte(),
             3,
             0, 0,
-            0, 3
+            0, 6
         )
         outs.write(request)
         outs.flush()
@@ -283,10 +304,13 @@ class MainActivity : Activity() {
             throw IllegalStateException("Modbus exception code: $exceptionCode")
         }
         if (function != 3) throw IllegalStateException("Unexpected function code: $function")
-        if (pdu.size != 8 || (pdu[1].toInt() and 0xFF) != 6) {
-            throw IllegalStateException("Expected 3 registers (6 data bytes)")
+        if (pdu.size != 14 || (pdu[1].toInt() and 0xFF) != 12) {
+            throw IllegalStateException("Expected 6 registers (12 data bytes)")
         }
-        return intArrayOf(u16(pdu, 2), u16(pdu, 4), u16(pdu, 6))
+        return intArrayOf(
+            u16(pdu, 2), u16(pdu, 4), u16(pdu, 6),
+            u16(pdu, 8), u16(pdu, 10), u16(pdu, 12)
+        )
     }
 
     private fun readFully(stream: BufferedInputStream, buffer: ByteArray) {
