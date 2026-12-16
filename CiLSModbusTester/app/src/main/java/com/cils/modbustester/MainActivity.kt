@@ -4,6 +4,8 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -31,6 +33,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(page); setContentView(scroll)
         page.addView(label("CiLS MODBUS TESTER",23f,NAVY,true))
+        page.addView(Button(this).apply { text="查看設定修改紀錄"; setOnClickListener { showChangeHistory() } })
         page.addView(label("DI: FC02 Read Inputs  |  DO: FC01 Read Coils / FC05 Write Coil",12f,GRAY,false))
         page.addView(label("四組獨立設備設定 · 每組獨立寫入 / 讀取",13f,DARK,true).apply { setPadding(0,dp(10),0,dp(12)) })
 
@@ -49,13 +52,16 @@ class MainActivity : Activity() {
             ip.layoutParams=LinearLayout.LayoutParams(0,dp(48),1.3f).apply { marginEnd=dp(6) }
             port.layoutParams=LinearLayout.LayoutParams(0,dp(48),1f)
             conn.addView(ip); conn.addView(port); card.addView(conn)
-            save(ip,pref,"ip"); save(port,pref,"port")
+            attachSettingHistory(ip,pref,"ip",device,"IP")
+            attachSettingHistory(port,pref,"port",device,"Port")
 
             val writeInputs = mutableListOf<Pair<EditText,EditText>>()
             for (r in 0..1) {
                 val line=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-                val addr=edit("Address",if(r==0) "16" else "17",InputType.TYPE_CLASS_NUMBER)
-                val value=edit("Value",if(r==0) "1" else "0",InputType.TYPE_CLASS_NUMBER)
+                val addr=edit("Address",pref.getString("addr_"+r,if(r==0) "16" else "17") ?: "",InputType.TYPE_CLASS_NUMBER)
+                val value=edit("Value",pref.getString("value_"+r,if(r==0) "1" else "0") ?: "",InputType.TYPE_CLASS_NUMBER)
+                attachSettingHistory(addr,pref,"addr_"+r,device,"DO"+r+" Address")
+                attachSettingHistory(value,pref,"value_"+r,device,"DO"+r+" Value")
                 val write=Button(this).apply {
                     text="●"; textSize=15f; setTextColor(Color.WHITE)
                     backgroundTintList=android.content.res.ColorStateList.valueOf(MIDGRAY)
@@ -133,7 +139,7 @@ class MainActivity : Activity() {
 
     // FC05: Write Single Coil. Modbus ON=0xFF00, OFF=0x0000.
     private fun writeSingleCoil(host:String,port:Int,address:Int,on:Boolean) {
-        Socket().use { s ->
+        wifiSocket().use { s ->
             s.tcpNoDelay=true; s.soTimeout=3000; s.connect(InetSocketAddress(host,port),3000)
             val input=BufferedInputStream(s.getInputStream()); val output=BufferedOutputStream(s.getOutputStream())
             val id=tx.getAndIncrement() and 0xFFFF
@@ -187,12 +193,38 @@ class MainActivity : Activity() {
         log.text=logs.joinToString("\n")
     }
     private fun edit(hintText:String,value:String,type:Int)=EditText(this).apply { hint=hintText; setText(value); textSize=14f; isSingleLine=true; inputType=type; setPadding(dp(10),0,dp(8),0); setBackgroundColor(Color.rgb(248,249,251)) }
-    private fun save(view:EditText,pref:android.content.SharedPreferences,key:String) {
+    private fun attachSettingHistory(view:EditText,pref:android.content.SharedPreferences,key:String,device:Int,field:String) {
+        var before=view.text.toString()
+        view.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) before=view.text.toString() else {
+                val after=view.text.toString()
+                if (before!=after) { pref.edit().putString(key,after).apply(); addChangeHistory("設備 "+device+" / "+field,before,after); before=after }
+            }
+        }
         view.addTextChangedListener(object:android.text.TextWatcher {
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {}
             override fun afterTextChanged(s:android.text.Editable?) { pref.edit().putString(key,s?.toString().orEmpty()).apply() }
         })
+    }
+    private fun addChangeHistory(field:String,oldValue:String,newValue:String) {
+        val pref=getSharedPreferences("change_history",MODE_PRIVATE)
+        val time=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date())
+        val old=pref.getString("items","") ?: ""
+        val entry=time+" | "+field+" | "+oldValue+" → "+newValue
+        val lines=(listOf(entry)+old.split("\n").filter { it.isNotBlank() }).take(100)
+        pref.edit().putString("items",lines.joinToString("\n")).apply()
+        addLog("設定變更："+field+" "+oldValue+" → "+newValue)
+    }
+    private fun showChangeHistory() {
+        val items=getSharedPreferences("change_history",MODE_PRIVATE).getString("items","") ?: ""
+        android.app.AlertDialog.Builder(this).setTitle("設定修改紀錄（最近 100 筆）").setMessage(if(items.isBlank()) "尚無設定修改紀錄" else items).setPositiveButton("關閉",null).show()
+    }
+    private fun wifiSocket():Socket {
+        val cm=getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val wifi=cm.allNetworks.firstOrNull { network -> cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true }
+            ?: throw IllegalStateException("找不到 Wi-Fi 連線，請先連接 Wi-Fi")
+        return wifi.socketFactory.createSocket()
     }
     private fun label(value:String,size:Float,color:Int,bold:Boolean)=TextView(this).apply { text=value; textSize=size; setTextColor(color); if(bold) typeface=Typeface.DEFAULT_BOLD }
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
