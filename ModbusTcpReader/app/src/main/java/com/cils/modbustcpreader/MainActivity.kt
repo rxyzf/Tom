@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.graphics.Color
 import android.widget.*
 import java.io.BufferedInputStream
@@ -53,6 +55,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(page)
         setContentView(scroll)
+        val prefs = getSharedPreferences("connection_settings", MODE_PRIVATE)
 
         page.addView(label("MODBUS TCP READER", 23f, Color.rgb(16, 36, 58), true))
         page.addView(label("FC03 · Holding Registers · Address 0–2", 13f, Color.DKGRAY, false).also {
@@ -60,14 +63,14 @@ class MainActivity : Activity() {
         })
 
         page.addView(sectionTitle("Connection"))
-        ipInput = edit("Device IP Address", "192.168.1.100", android.text.InputType.TYPE_CLASS_TEXT)
+        ipInput = edit("Device IP Address", prefs.getString("ip", "192.168.1.100") ?: "192.168.1.100", android.text.InputType.TYPE_CLASS_TEXT)
         page.addView(ipInput)
 
         val connectionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        unitInput = edit("Slave ID", "1", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+        unitInput = edit("Slave ID", prefs.getString("unit", "1") ?: "1", android.text.InputType.TYPE_CLASS_NUMBER).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) }
         }
-        portInput = edit("TCP Port", "502", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+        portInput = edit("TCP Port", prefs.getString("port", "502") ?: "502", android.text.InputType.TYPE_CLASS_NUMBER).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
         }
         connectionRow.addView(unitInput)
@@ -75,10 +78,14 @@ class MainActivity : Activity() {
         page.addView(connectionRow)
 
         val intervalRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        intervalInput = edit("Polling interval (seconds)", "5", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+        intervalInput = edit("Polling interval (seconds)", prefs.getString("interval", "5") ?: "5", android.text.InputType.TYPE_CLASS_NUMBER).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
         }
         intervalRow.addView(intervalInput)
+        bindPreference(ipInput, "ip")
+        bindPreference(unitInput, "unit")
+        bindPreference(portInput, "port")
+        bindPreference(intervalInput, "interval")
         intervalRow.addView(label("Min. 5 sec", 13f, Color.DKGRAY, false).apply {
             gravity = android.view.Gravity.CENTER
             setPadding(dp(12), 0, dp(8), 0)
@@ -354,6 +361,17 @@ class MainActivity : Activity() {
         setPadding(dp(12), 0, dp(12), 0)
         setBackgroundColor(Color.WHITE)
         layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) }
+    }
+
+    private fun bindPreference(input: EditText, key: String) {
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                getSharedPreferences("connection_settings", MODE_PRIVATE)
+                    .edit().putString(key, s?.toString().orEmpty()).apply()
+            }
+        })
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2).apply {
