@@ -25,13 +25,26 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val scroll = ScrollView(this)
+        // Keep app content below the Android status bar and above navigation controls.
+        window.statusBarColor = Color.rgb(245,247,250)
+        window.navigationBarColor = Color.rgb(245,247,250)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
+        val scroll = ScrollView(this).apply {
+            fitsSystemWindows = true
+            clipToPadding = false
+        }
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(18), dp(16), dp(28))
             setBackgroundColor(Color.rgb(245,247,250))
         }
-        scroll.addView(page); setContentView(scroll)
+        scroll.addView(page)
+        setContentView(scroll)
+        scroll.requestApplyInsets()
         page.addView(label("CiLS MODBUS TESTER",23f,NAVY,true))
         page.addView(Button(this).apply { text="查看設定修改紀錄"; setOnClickListener { showChangeHistory() } })
         page.addView(label("DI: FC02 Read Inputs  |  DO: FC01 Read Coils / FC05 Write Coil",12f,GRAY,false))
