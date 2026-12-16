@@ -151,11 +151,11 @@ class MainActivity : Activity() {
             output.write(req); output.flush()
             val header=ByteArray(7); readFully(input,header)
             val length=u16(header,4)
-            if(u16(header,0)!=id || u16(header,2)!=0 || length!=3+count*2 || (header[6].toInt() and 255)!=1) throw IllegalStateException("MBAP Header 錯誤")
+            if(u16(header,0)!=id || u16(header,2)!=0 || length !in 3..255 || (header[6].toInt() and 255)!=1) throw IllegalStateException("MBAP Header 錯誤")
             val pdu=ByteArray(length-1); readFully(input,pdu)
             val function=pdu[0].toInt() and 255
             if(function==0x83) throw IllegalStateException("Modbus Exception "+(pdu.getOrNull(1)?.toInt()?.and(255)))
-            if(function!=3 || (pdu[1].toInt() and 255)!=count*2) throw IllegalStateException("FC03 回應格式錯誤")
+            if(length!=3+count*2 || function!=3 || (pdu[1].toInt() and 255)!=count*2) throw IllegalStateException("FC03 回應格式錯誤")
             return IntArray(count) { u16(pdu,2+it*2) }
         }
     }
