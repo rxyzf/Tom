@@ -1,9 +1,12 @@
 package com.cils.modbustcpreader
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Build
+import android.view.WindowInsets
 import android.text.Editable
 import android.text.TextWatcher
 import android.graphics.Color
@@ -26,6 +29,7 @@ class MainActivity : Activity() {
     private var isReading = false
     private var lastRawValues: IntArray? = null
     private var zeroOffsets: IntArray? = null
+    private var logCount = 0
 
     private lateinit var ipInput: EditText
     private lateinit var unitInput: EditText
@@ -55,6 +59,18 @@ class MainActivity : Activity() {
         }
         scroll.addView(page)
         setContentView(scroll)
+        // Android 15 edge-to-edge: keep the title below the status/navigation overlay.
+        scroll.setOnApplyWindowInsetsListener { _, insets ->
+            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.statusBars()).top
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetTop
+            }
+            page.setPadding(dp(20), dp(20) + topInset, dp(20), dp(24))
+            insets
+        }
+        scroll.requestApplyInsets()
         val prefs = getSharedPreferences("connection_settings", MODE_PRIVATE)
 
         page.addView(label("MODBUS TCP READER", 23f, Color.rgb(16, 36, 58), true))
@@ -379,6 +395,11 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    // Handle rotation without recreating Activity, so readings, ZERO and polling stay alive.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+    }
 
     override fun onDestroy() {
         stopPolling()
