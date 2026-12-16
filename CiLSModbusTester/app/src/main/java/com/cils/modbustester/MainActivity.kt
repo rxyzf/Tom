@@ -31,7 +31,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(page); setContentView(scroll)
         page.addView(label("CiLS MODBUS TESTER",23f,NAVY,true))
-        page.addView(label("FC06 Write Single Register  |  FC03 Read Holding Registers",12f,GRAY,false))
+        page.addView(label("DI: FC02 Read Inputs  |  DO: FC01 Read Coils / FC05 Write Coil",12f,GRAY,false))
         page.addView(label("四組獨立設備設定 · 每組獨立寫入 / 讀取",13f,DARK,true).apply { setPadding(0,dp(10),0,dp(12)) })
 
         for (device in 1..4) {
@@ -54,7 +54,7 @@ class MainActivity : Activity() {
             val writeInputs = mutableListOf<Pair<EditText,EditText>>()
             for (r in 0..1) {
                 val line=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-                val addr=edit("Address",if(r==0) "0" else "1",InputType.TYPE_CLASS_NUMBER)
+                val addr=edit("Address",if(r==0) "16" else "17",InputType.TYPE_CLASS_NUMBER)
                 val value=edit("Value",if(r==0) "1" else "0",InputType.TYPE_CLASS_NUMBER)
                 val write=Button(this).apply {
                     text="●"; textSize=15f; setTextColor(Color.WHITE)
@@ -96,13 +96,13 @@ class MainActivity : Activity() {
     private fun doWrite(n:Int,ip:EditText,port:EditText,address:EditText,value:EditText,button:Button) {
         val host=ip.text.toString().trim(); val p=port.text.toString().toIntOrNull()
         val a=address.text.toString().toIntOrNull(); val v=value.text.toString().toIntOrNull()
-        if(host.isBlank() || p==null || p !in 1..65535 || a==null || a !in 0..65535 || v==null || v !in 0..65535) {
+        if(host.isBlank() || p==null || p !in 1..65535 || a==null || a !in 16..19 || v==null || v !in 0..1) {
             addLog("設備 "+n+"：請確認 IP / Port / Address / Value"); return
         }
         button.isEnabled=false
         pool.execute {
-            try { writeRegister(host,p,a,v); ui.post { addLog("設備 "+n+"：FC06 寫入成功，Address="+a+" Value="+v); button.isEnabled=true } }
-            catch(e:Exception) { ui.post { addLog("設備 "+n+"：FC06 寫入失敗："+(e.message ?: "Unknown")); button.isEnabled=true } }
+            try { writeSingleCoil(host,p,a,v==1); ui.post { addLog("設備 "+n+"：FC05 寫入成功，DO Address="+a+" Value="+v); button.isEnabled=true } }
+            catch(e:Exception) { ui.post { addLog("設備 "+n+"：FC05 寫入失敗："+(e.message ?: "Unknown")); button.isEnabled=true } }
         }
     }
 
@@ -113,50 +113,67 @@ class MainActivity : Activity() {
         lamps.forEach { it.setTextColor(RED) }
         pool.execute {
             try {
-                val data=readRegisters(host,p,0,4)+readRegisters(host,p,16,4)
+                val di=readBits(host,p,2,0,4)\n                val dout=readBits(host,p,1,16,4)\n                val data=di+dout
                 ui.post {
                     data.forEachIndexed { i,v -> lamps[i].setTextColor(if(v==1) GREEN else if(v==0) MIDGRAY else RED) }
                     status.text="讀取成功"; status.setTextColor(GREEN)
-                    addLog("設備 "+n+"：FC03 OK，0–3 / 16–19 = "+data.joinToString(","))
+                    addLog("設備 "+n+"：FC02 DI(0–3) / FC01 DO(16–19) OK = "+data.joinToString(","))
                     button.isEnabled=true
                 }
             } catch(e:Exception) {
                 ui.post {
                     lamps.forEach { it.setTextColor(RED) }; status.text="通訊失敗"; status.setTextColor(RED)
-                    addLog("設備 "+n+"：FC03 失敗："+(e.message ?: "Unknown")); button.isEnabled=true
+                    addLog("設備 "+n+"：FC02/FC01 讀取失敗："+(e.message ?: "Unknown")); button.isEnabled=true
                 }
             }
         }
     }
 
-    private fun writeRegister(host:String,port:Int,address:Int,value:Int) {
+    // FC05: Write Single Coil. Modbus ON=0xFF00, OFF=0x0000.
+    private fun writeSingleCoil(host:String,port:Int,address:Int,on:Boolean) {
         Socket().use { s ->
             s.tcpNoDelay=true; s.soTimeout=3000; s.connect(InetSocketAddress(host,port),3000)
             val input=BufferedInputStream(s.getInputStream()); val output=BufferedOutputStream(s.getOutputStream())
             val id=tx.getAndIncrement() and 0xFFFF
-            val req=byteArrayOf((id shr 8).toByte(),id.toByte(),0,0,0,6,1,6,(address shr 8).toByte(),address.toByte(),(value shr 8).toByte(),value.toByte())
+            val coilValue=if(on) 0xFF00 else 0x0000
+            val req=byteArrayOf((id shr 8).toByte(),id.toByte(),0,0,0,6,1,5,
+                (address shr 8).toByte(),address.toByte(),(coilValue shr 8).toByte(),coilValue.toByte())
             output.write(req); output.flush()
             val response=ByteArray(12); readFully(input,response)
-            if(u16(response,0)!=id || u16(response,2)!=0 || u16(response,4)!=6 || (response[7].toInt() and 255)!=6) throw IllegalStateException("FC06 回應格式錯誤")
-            if(!response.copyOfRange(8,12).contentEquals(req.copyOfRange(8,12))) throw IllegalStateException("FC06 Echo 不一致")
+            if(u16(response,0)!=id || u16(response,2)!=0 || u16(response,4)!=6)
+                throw IllegalStateException("FC05 MBAP 回應錯誤")
+            val function=response[7].toInt() and 255
+            if(function==0x85) throw IllegalStateException("Modbus Exception "+(response[8].toInt() and 255))
+            if(function!=5 || !response.copyOfRange(8,12).contentEquals(req.copyOfRange(8,12)))
+                throw IllegalStateException("FC05 Echo 不一致")
         }
     }
 
-    private fun readRegisters(host:String,port:Int,start:Int,count:Int):IntArray {
+    // FC02 reads DI (Discrete Inputs); FC01 reads DO (Coils).
+    // Returns one Boolean per bit, in Modbus least-significant-bit-first order.
+    private fun readBits(host:String,port:Int,function:Int,start:Int,count:Int):IntArray {
+        require(function==1 || function==2) { "僅支援 FC01 / FC02" }
         Socket().use { s ->
             s.tcpNoDelay=true; s.soTimeout=3000; s.connect(InetSocketAddress(host,port),3000)
             val input=BufferedInputStream(s.getInputStream()); val output=BufferedOutputStream(s.getOutputStream())
             val id=tx.getAndIncrement() and 0xFFFF
-            val req=byteArrayOf((id shr 8).toByte(),id.toByte(),0,0,0,6,1,3,(start shr 8).toByte(),start.toByte(),(count shr 8).toByte(),count.toByte())
+            val req=byteArrayOf((id shr 8).toByte(),id.toByte(),0,0,0,6,1,function.toByte(),
+                (start shr 8).toByte(),start.toByte(),(count shr 8).toByte(),count.toByte())
             output.write(req); output.flush()
             val header=ByteArray(7); readFully(input,header)
             val length=u16(header,4)
-            if(u16(header,0)!=id || u16(header,2)!=0 || length !in 3..255 || (header[6].toInt() and 255)!=1) throw IllegalStateException("MBAP Header 錯誤")
+            if(u16(header,0)!=id || u16(header,2)!=0 || length !in 3..255 || (header[6].toInt() and 255)!=1)
+                throw IllegalStateException("FC0"+function+" MBAP Header 錯誤")
             val pdu=ByteArray(length-1); readFully(input,pdu)
-            val function=pdu[0].toInt() and 255
-            if(function==0x83) throw IllegalStateException("Modbus Exception "+(pdu.getOrNull(1)?.toInt()?.and(255)))
-            if(length!=3+count*2 || function!=3 || (pdu[1].toInt() and 255)!=count*2) throw IllegalStateException("FC03 回應格式錯誤")
-            return IntArray(count) { u16(pdu,2+it*2) }
+            val responseFunction=pdu[0].toInt() and 255
+            if(responseFunction==(function or 0x80))
+                throw IllegalStateException("Modbus Exception "+(pdu.getOrNull(1)?.toInt()?.and(255)))
+            val expectedBytes=(count+7)/8
+            if(responseFunction!=function || pdu.size!=2+expectedBytes || (pdu[1].toInt() and 255)!=expectedBytes)
+                throw IllegalStateException("FC0"+function+" 回應格式錯誤")
+            return IntArray(count) { bit ->
+                ((pdu[2+bit/8].toInt() and 255) shr (bit%8)) and 1
+            }
         }
     }
 
