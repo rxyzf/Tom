@@ -354,7 +354,17 @@ class MainActivity : Activity() {
     }
 
     private fun appendLog(message: String) {
-        rawText.text = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())}  $message\n" + rawText.text
+        // Keep at most 30 entries; when full, clear the log and start a fresh batch.
+        if (logCount >= 30) {
+            rawText.text = ""
+            logCount = 0
+        }
+        val timestamp = java.text.SimpleDateFormat(
+            "HH:mm:ss", java.util.Locale.getDefault()
+        ).format(java.util.Date())
+        val previous = if (logCount == 0) "" else rawText.text.toString()
+        rawText.text = "$timestamp  $message\\n$previous"
+        logCount++
     }
 
     private fun sectionTitle(text: String) = label(text, 17f, Color.rgb(16, 36, 58), true).also {
