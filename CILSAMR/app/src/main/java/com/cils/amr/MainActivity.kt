@@ -182,7 +182,7 @@ class MainActivity : Activity() {
         setText(value)
         inputType = android.text.InputType.TYPE_CLASS_TEXT
         textSize = 16f
-        singleLine = true
+        setSingleLine(true)
         setPadding(dp(12), dp(8), dp(12), dp(8))
         layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) }
     }
