@@ -113,7 +113,9 @@ class MainActivity : Activity() {
         lamps.forEach { it.setTextColor(RED) }
         pool.execute {
             try {
-                val di=readBits(host,p,2,0,4)\n                val dout=readBits(host,p,1,16,4)\n                val data=di+dout
+                val di=readBits(host,p,2,0,4)
+                val dout=readBits(host,p,1,16,4)
+                val data=di+dout
                 ui.post {
                     data.forEachIndexed { i,v -> lamps[i].setTextColor(if(v==1) GREEN else if(v==0) MIDGRAY else RED) }
                     status.text="讀取成功"; status.setTextColor(GREEN)
