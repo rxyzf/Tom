@@ -3,7 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="CILS AMR"
-        android:icon="@mipmap-nodpi/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
