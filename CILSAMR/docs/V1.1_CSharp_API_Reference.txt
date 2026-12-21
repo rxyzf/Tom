@@ -106,3 +106,168 @@ private async Task amrstatus()
         timelock = "0";
     }
 }
+
+private async Task addtask()
+{
+    int jobcount = 1;
+    //定義命令權重
+    int inPriority = 5;
+    if (int.TryParse(textBox1.Text, out int inputPriority) && inputPriority >= 1 && inputPriority <= 5)
+    {
+        inPriority = inputPriority;
+    }
+
+    for (int i = 0; i < Convert.ToInt16(Jobcount.Text); i++)
+    {
+
+        string baseUrl2 = "http://" + LinkIP.Text.ToString() + ":8900/api/fms";
+        // 測試 addtask
+
+        var addTaskRequest = new AddTaskRequest
+        {
+            TaskNo = "TASK" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + "_" + jobcount,
+            TaskType = JobCMD.Text.ToString(),
+            Priority = inPriority,
+            VehicleNo = AMRID.Text == "" ? "" : AMRID.Text.ToString(), // 交由调度分配                    
+            VehicleType = "",
+            FinishAction = 0,   // 0-停车或充电；1-原地等待
+            FPCarryState = -1,  // 0表示空载接任务，1表示满载接任务，默认-1，不判断载货状态，其他值不支持，不执行任务；指定AGV时，无效。
+            new_param1 = pickpoint,
+            new_param2 = unloadpoint,
+            Discharge_height = ""
+        };
+
+        try
+        {
+            var AddTaskResponse = await PostJsonAsync<AddTaskRequest, AddTaskResponse>($"{baseUrl2}/addTask", addTaskRequest);
+
+            messagetext.AppendText("\r\n=== AddTask " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===\r\n");
+            messagetext.AppendText($"Job: {addTaskRequest.TaskNo.ToString()}\r\n");
+            messagetext.AppendText($"Job Point: {pickpoint} -> {unloadpoint}\r\n");
+            messagetext.AppendText($"AGV_ID: {AMRID.Text}\r\n");
+            messagetext.AppendText($"Result: {AddTaskResponse.Result}\r\n");
+            messagetext.AppendText($"ErrMsg: {AddTaskResponse.ErrMsg}\r\n");
+
+
+            if (AddTaskResponse.Result == true)
+            {
+                JobIDText.Text = addTaskRequest.TaskNo.ToString();
+            }
+        }
+        catch (Exception ex)
+        {
+            messagetext.AppendText(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + $"AddTask Error: {ex.Message}\r\n");
+            //button2.Enabled = true;
+        }
+        jobcount++;
+        Thread.Sleep(10);
+    }
+    button2.Enabled = true;
+}
+
+private async Task JobPauseproc()
+{
+    string baseUrl3 = "http://" + LinkIP.Text.ToString() + ":8900/api/fms";
+    // 測試 VehicleStatus
+    var pauseRequest = new PauseTaskRequest
+    {
+        TaskNo = JobIDText.Text
+    };
+
+    try
+    {
+        var PauseTasResponse = await PostJsonAsync<PauseTaskRequest, PauseTaskResponse>($"{baseUrl3}/pauseTask", pauseRequest);
+
+        messagetext.AppendText("\r\n=== Job Pause " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===\r\n");
+        messagetext.AppendText($"Job: {pauseRequest.TaskNo}\r\n");
+        messagetext.AppendText($"Result: {PauseTasResponse.Result}\r\n");
+        messagetext.AppendText($"ErrMsg: {PauseTasResponse.ErrMsg}\r\n");
+
+    }
+    catch (Exception ex)
+    {
+        //Console.WriteLine($"VehicleStatus Error: {ex.Message}");
+        messagetext.AppendText(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + $"JobPause Error: {ex.Message}\r\n");
+    }
+}
+
+private async Task resumejobproc()
+{
+    string baseUrl4 = "http://" + LinkIP.Text.ToString() + ":8900/api/fms";
+    // 測試 VehicleStatus
+    var resumetaskRequest = new ResumeTaskRequest
+    {
+        TaskNo = JobIDText.Text
+    };
+
+    try
+    {
+        var ResumeTaskResponse = await PostJsonAsync<ResumeTaskRequest, ResumeTaskResponse>($"{baseUrl4}/resumeTask", resumetaskRequest);
+
+        messagetext.AppendText("\r\n=== Job Resume " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===\r\n");
+        messagetext.AppendText($"Job: {resumetaskRequest.TaskNo}\r\n");
+        messagetext.AppendText($"Result: {ResumeTaskResponse.Result}\r\n");
+        messagetext.AppendText($"ErrMsg: {ResumeTaskResponse.ErrMsg}\r\n");
+
+    }
+    catch (Exception ex)
+    {
+        //Console.WriteLine($"VehicleStatus Error: {ex.Message}");
+        messagetext.AppendText(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + $"resumejob Error: {ex.Message}\r\n");
+    }
+}
+
+private async void Battertstatus(object sender, EventArgs e)
+{            
+    string baseUrl = "http://" + LinkIP.Text.ToString() + ":8900/api/fms";
+    // 測試 VehicleStatus
+    var vehicleRequest = new VehiclereadVariable
+    {
+        VehicleNo = AMRStatusID.Text.ToString(),
+        VariableName = "Voltage",
+        VariableType = "REAL"
+    };
+
+    var vehicleRequest1 = new VehiclereadVariable
+    {
+        VehicleNo = AMRStatusID.Text.ToString(),
+        VariableName = "Current",
+        VariableType = "REAL"
+    };
+
+    try
+    {
+        //Voltage
+        var vehicleResponse = await PostJsonAsync<VehiclereadVariable, VehiclereadVariableResponse>($"{baseUrl}/readVariable", vehicleRequest);
+
+        messagetext.AppendText($"\r\n=== VehicleStatusVoltage {DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")}   ===\r\n");
+        messagetext.AppendText($"Result: {vehicleResponse.Result}\r\n");
+        messagetext.AppendText($"ErrMsg: {vehicleResponse.ErrMsg}\r\n");
+
+        if (vehicleResponse.VariableValue != null)
+        {
+            messagetext.AppendText($"{ DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")} \r\n");
+            messagetext.AppendText($"Voltage: {Convert.ToDouble(vehicleResponse.VariableValue):F1}\r\n");
+        }
+
+        Thread.Sleep(50);
+        //Current
+        var vehicleResponse1 = await PostJsonAsync<VehiclereadVariable, VehiclereadVariableResponse>($"{baseUrl}/readVariable", vehicleRequest1);
+
+        messagetext.AppendText($"\r\n=== VehicleStatusCurrent  {DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")}  ===\r\n");
+        messagetext.AppendText($"Result: {vehicleResponse1.Result}\r\n");
+        messagetext.AppendText($"ErrMsg: {vehicleResponse1.ErrMsg}\r\n");
+
+        if (vehicleResponse1.VariableValue != null)
+        {
+            messagetext.AppendText($"{ DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")}  \r\n");
+            messagetext.AppendText($"Current: {Convert.ToDouble(vehicleResponse1.VariableValue):F1}\r\n");
+        }
+
+    }
+    catch (Exception ex)
+    {                
+        messagetext.AppendText(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + $"VehiclereadVariable Error: {ex.Message}\r\n");
+        
+    }
+}
