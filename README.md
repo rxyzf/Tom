@@ -25,3 +25,10 @@ Android AMR 行動維護與控制工具，透過科聰調度系統 Web API（HTT
 **版本目標：** 由機構測試工具升級為 AMR 行動維護與控制工具，協助 FAE 提升現場驗證及異常排除效率。
 
 > V1.1 為預計開發項目，尚未實作。移動任務及狀態讀取的參數、回傳格式須依科聰 API 手冊確認；維護模式、車輛端安全互鎖與實車驗證須納入測試。
+
+#### V1.1 開發參考資料
+
+- [C# API 原始程式參考（addMoveTask / vehicleStatus）](CILSAMR/docs/V1.1_CSharp_API_Reference.txt)：保留既有 C# WinForms 程式片段，供後續 Android Kotlin 移植時參考，非獨立可編譯程式。
+- `addMoveTask`：參考 TimeStamp、Version、IdentifyId、TaskNo、Priority、VehicleNo、Location、VehicleType、FinishAction，以及 Result / ErrMsg 回傳處理。
+- `vehicleStatus`：參考 VehicleNo、Status、Velocity、Battery、TaskNo、HaveGoods、CurrentPoint、PosX、PosY、NavigationState、PoseConfidence、Error 等回傳欄位及電量／異常顏色顯示邏輯。
+- 移植時須再確認 API 版本差異、時間戳格式（原範例為 `yyyy-MM-dd HH:mm:sss`）、FinishAction 是否適用、錯誤及空值處理，以及實際車輛安全條件。
