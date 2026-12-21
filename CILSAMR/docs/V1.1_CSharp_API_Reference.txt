@@ -12,7 +12,7 @@ private async Task amrmove()
         TaskNo = "Move" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
         Priority = 3,
         VehicleNo = AMRID.Text.ToString(),
-        Location = Convert.ToInt16(Moveloc.Text),
+        Location = Convert.ToInt16(Moveloc.Text),  //移動點位
         VehicleType = null,
         FinishAction = Convert.ToInt16( FinishType.Text)    //5.0取消
         //FinishAction = 1
@@ -126,7 +126,7 @@ private async Task addtask()
         var addTaskRequest = new AddTaskRequest
         {
             TaskNo = "TASK" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + "_" + jobcount,
-            TaskType = JobCMD.Text.ToString(),
+            TaskType = JobCMD.Text.ToString(),     //任務名稱 LDUL
             Priority = inPriority,
             VehicleNo = AMRID.Text == "" ? "" : AMRID.Text.ToString(), // 交由调度分配                    
             VehicleType = "",
