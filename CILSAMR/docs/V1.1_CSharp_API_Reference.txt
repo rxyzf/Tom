@@ -16,6 +16,7 @@ private async Task amrmove()
         VehicleType = null,
         FinishAction = Convert.ToInt16( FinishType.Text)    //5.0取消
         //FinishAction = 1
+        //任务结束动作：0-停车或充电；1-原地等待
     };
 
     try
