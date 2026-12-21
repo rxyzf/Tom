@@ -1,0 +1,108 @@
+private async Task amrmove()
+{
+    string baseUrl1 = "http://" + LinkIP.Text.ToString() + ":8900/api/fms";
+
+    // 測試 AddMoveTask
+    var taskRequest = new MoveTaskRequest
+    //TaskNo = "Move" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
+    {
+        TimeStamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:sss"),   //5.0新增
+        Version = "5.2.0",           //5.0新增
+        IdentifyId = "kc-xRobotView-5.2.0.18535.8576",           //5.0新增
+        TaskNo = "Move" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
+        Priority = 3,
+        VehicleNo = AMRID.Text.ToString(),
+        Location = Convert.ToInt16(Moveloc.Text),
+        VehicleType = null,
+        FinishAction = Convert.ToInt16( FinishType.Text)    //5.0取消
+        //FinishAction = 1
+    };
+
+    try
+    {
+        var taskResponse = await PostJsonAsync<MoveTaskRequest, MoveTaskResponse>($"{baseUrl1}/addMoveTask", taskRequest);
+
+        messagetext.AppendText("=== MoveTask " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===\r\n");
+        messagetext.AppendText($"Job: {taskRequest.TaskNo.ToString()}\r\n");
+        messagetext.AppendText($"MoveID: {Convert.ToInt16(Moveloc.Text)}\r\n");
+        messagetext.AppendText($"AVG_ID: {AMRID.Text}\r\n");
+        messagetext.AppendText($"Result: {taskResponse.Result}\r\n");
+        messagetext.AppendText($"ErrMsg: {taskResponse.ErrMsg}\r\n");
+
+        if (taskResponse.Result == true)
+        {
+            JobIDText.Text = taskRequest.TaskNo.ToString();
+        }
+    }
+    catch (Exception ex)
+    {
+        messagetext.AppendText(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + $"MoveTask Error: {ex.Message}\r\n");
+    }
+
+}
+
+private async Task amrstatus()
+{
+    timelock = "1";
+    string baseUrl = "http://" + LinkIP.Text.ToString() + ":8900/api/fms";
+    // 測試 VehicleStatus
+    var vehicleRequest = new VehicleStatusRequest
+    {
+        VehicleNo = AMRStatusID.Text.ToString()
+    };
+
+    try
+    {
+        var vehicleResponse = await PostJsonAsync<VehicleStatusRequest, VehicleStatusResponse>($"{baseUrl}/vehicleStatus", vehicleRequest);
+
+        AMR1Status.Text = "\r\n=== VehicleStatus " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===\r\n";
+        AMR1Status.AppendText($"Result: {vehicleResponse.Result}\r\n");
+        AMR1Status.AppendText($"ErrMsg: {vehicleResponse.ErrMsg}\r\n");
+
+        if (vehicleResponse.VehicleStatus != null)
+        {
+            AMR1Status.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n";
+            AMR1Status.AppendText($"VehicleNo: {vehicleResponse.VehicleStatus.VehicleNo}, {vehicleResponse.VehicleStatus.Status}, {vehicleResponse.VehicleStatus.Velocity:F1}m/s\r\n");
+            AMR1Status.AppendText($"Battery: {vehicleResponse.VehicleStatus.Battery * 100:F1}%\r\n");
+            AMR1Status.AppendText($"JobID: {vehicleResponse.VehicleStatus.TaskNo}\r\n");
+            AMR1Status.AppendText($"Load: {(vehicleResponse.VehicleStatus.HaveGoods == 0 ? "Off" : "Load")}\r\n");
+            AMR1Status.AppendText($"Current Pos: {vehicleResponse.VehicleStatus.CurrentPoint}\r\n");
+            AMR1Status.AppendText($"AMR Pos: X:{vehicleResponse.VehicleStatus.PosX:F2}_Y:{vehicleResponse.VehicleStatus.PosY:F2}\r\n");
+            AMR1Status.AppendText($"NavigationState: {vehicleResponse.VehicleStatus.NavigationState}, Confidence:{vehicleResponse.VehicleStatus.PoseConfidence * 100:F1}%\r\n");
+            AMR1Status.AppendText($"Error: {vehicleResponse.VehicleStatus.Error}\r\n");
+
+            JobIDText.Text = vehicleResponse.VehicleStatus.TaskNo.ToString();
+
+            if (vehicleResponse.VehicleStatus.Battery > 0.8)
+            {
+                Batterycolor.BackColor = Color.Lime;
+            }
+            else if (vehicleResponse.VehicleStatus.Battery >= 0.6)
+            {
+                Batterycolor.BackColor = Color.Gold;
+            }
+            else
+            {
+                Batterycolor.BackColor = Color.Salmon;
+            }
+
+            if (vehicleResponse.VehicleStatus.Error == "")
+            {
+                AGVStatus.BackColor = Color.FromArgb(192, 255, 192);
+            }
+            else
+            {
+                AGVStatus.BackColor = Color.Salmon;
+
+            }
+
+        }
+        timelock = "0";
+    }
+    catch (Exception ex)
+    {
+        //Console.WriteLine($"VehicleStatus Error: {ex.Message}");
+        messagetext.AppendText(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + $"amrstatus Error: {ex.Message}\r\n");
+        timelock = "0";
+    }
+}
